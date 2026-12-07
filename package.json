@@ -1,0 +1,43 @@
+{
+  "name": "icost-cli",
+  "version": "0.1.0",
+  "description": "Unofficial CLI for the iCost budgeting app on macOS — query, add, edit and delete records directly in iCost's local database; changes sync to iPhone.",
+  "bin": {
+    "icost": "bin/icost.js"
+  },
+  "files": [
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "darwin"
+  ],
+  "keywords": [
+    "icost",
+    "cli",
+    "bookkeeping",
+    "budget",
+    "accounting",
+    "realm",
+    "macos",
+    "记账",
+    "对账"
+  ],
+  "homepage": "https://anc95.github.io/icost-cli/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anc95/icost-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/anc95/icost-cli/issues"
+  },
+  "license": "MIT",
+  "author": "anc95",
+  "dependencies": {
+    "realm": "12.5.1"
+  }
+}

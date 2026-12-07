@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://anc95.github.io/icost-cli/sitemap.xml
