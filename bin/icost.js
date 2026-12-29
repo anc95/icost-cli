@@ -19,7 +19,7 @@ const BACKUP_DIR = path.join(__dirname, '..', 'backups');
 const KEEP_BACKUPS = 30;
 const FILE_FORMAT = 0x17; // v23
 
-const TYPE = { 0: '支出', 1: '收入', 2: '调整', 3: '转账', 5: '退款' };
+const TYPE = { 0: '支出', 1: '收入', 2: '调整', 3: '转账', 4: '报销', 5: '退款' };
 const TYPE_ARG = { exp: 0, expense: 0, inc: 1, income: 1, adj: 2, adjust: 2, xfer: 3, transfer: 3, refund: 5 };
 
 // ───────── args ─────────
@@ -50,10 +50,10 @@ function open() { checkFormat(); return new Realm({ path: LIVE }); }
 function backup(r) {
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
   const ts = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-  const p = path.join(BACKUP_DIR, `default-${ts}.realm`);
+  const p = path.join(BACKUP_DIR, `default-${ts}-${process.pid}.realm`);
   r.writeCopyTo({ path: p });
   const all = fs.readdirSync(BACKUP_DIR).filter(f => f.endsWith('.realm')).sort();
-  for (const f of all.slice(0, Math.max(0, all.length - KEEP_BACKUPS))) fs.unlinkSync(path.join(BACKUP_DIR, f));
+  for (const f of all.slice(0, Math.max(0, all.length - KEEP_BACKUPS))) fs.rmSync(path.join(BACKUP_DIR, f), { force: true });
   return p;
 }
 
@@ -124,7 +124,7 @@ function inAccountCur(rec, accCur) {
 }
 function fmtAmount(n, cur) { return (Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '?') + (cur ? ' ' + cur : ''); }
 function amountStr(v) {
-  const n = Number(v);
+  const n = v === true ? NaN : Number(v); // --amount 漏写值时 v 是 true，Number(true) 会变成 1
   if (!Number.isFinite(n) || n <= 0) die(`金额不对：${v}`);
   return String(Math.round(n * 100) / 100);
 }
@@ -143,7 +143,7 @@ function describe(r, x, accs) {
   accs = accs || accountById(r);
   const an = id => id ? (accs[id] ? accs[id].accountName : id.slice(0, 8)) : '';
   let where = x.type === 3 ? `${an(x.fromAccountID)} → ${an(x.toAccountID)}` : an(x.accountID);
-  return `${x.pKey.slice(0, 8)}  ${fmtTime(x.timestamp)}  ${(TYPE[x.type] || x.type).padEnd(2, '　')}  ${String(x.typeIconTitle || '').padEnd(6, '　')}  ${fmtAmount(Number(x.price), x.currency).padStart(16)}  ${where}${x.mutipleBookPkey ? '  [' + bookName(r, x.mutipleBookPkey) + ']' : ''}  ${(x.remark || '').replace(/\s+/g, ' ').slice(0, 50)}`;
+  return `${x.pKey.slice(0, 8)}  ${fmtTime(x.timestamp)}  ${String(TYPE[x.type] || x.type).padEnd(2, '　')}  ${String(x.typeIconTitle || '').padEnd(6, '　')}  ${fmtAmount(Number(x.price), x.currency).padStart(16)}  ${where}${x.mutipleBookPkey ? '  [' + bookName(r, x.mutipleBookPkey) + ']' : ''}  ${(x.remark || '').replace(/\s+/g, ' ').slice(0, 50)}`;
 }
 function plain(o, props) { const d = {}; for (const k of props) d[k] = o[k]; return d; }
 
@@ -302,7 +302,11 @@ cmds.edit = async (r, { pos, opt }) => {
   if (x.status === 2) die('这条已删除');
   const accs = accountById(r); const before = describe(r, x, accs);
   const ch = {};
-  if (opt.amount) ch.price = x.type === 2 ? String(-Math.abs(Number(opt.amount))) : amountStr(opt.amount);
+  if (opt.amount && x.type === 2) { // 余额调整：price 是新余额，只有信用卡欠款记负数
+    const n = opt.amount === true ? NaN : Math.round(Number(opt.amount) * 100) / 100;
+    if (!Number.isFinite(n)) die(`余额不对：${opt.amount}`);
+    ch.price = String(accs[x.accountID]?.accountType === 1 ? -Math.abs(n) : n);
+  } else if (opt.amount) ch.price = amountStr(opt.amount);
   if (opt.remark !== undefined) ch.remark = opt.remark === true ? '' : opt.remark;
   if (opt.time) ch.timestamp = parseTime(opt.time);
   let cur = x.currency; let accCurs = null;
@@ -373,5 +377,5 @@ function retryOnce(e) {
   const r = open();
   try { await fn(r, parseArgs(rest)); }
   finally { if (!r.isClosed) r.close(); }
-  process.exit(0);
+  process.stdout.write('', () => process.exit(0)); // 管道是异步写的，直接 exit 会截断大输出
 })().catch(e => { retryOnce(e); if (COMMITTED) console.error('⚠ 数据已写入，后续步骤出错：'); console.error('✗ ' +(process.env.ICOST_DEBUG ? e.stack : (e && e.message || e))); process.exit(1); });
