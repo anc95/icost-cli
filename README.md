@@ -27,6 +27,13 @@ cd icost-cli && npm install && npm link
 icost accounts
 ```
 
+给 Claude Code 或 Codex 用时，再把 skill 链接过去（统计收支要用到 `jq`）：
+
+```sh
+mkdir -p ~/.claude/skills && ln -s "$PWD/skills/icost" ~/.claude/skills/    # Claude Code
+mkdir -p ~/.agents/skills && ln -s "$PWD/skills/icost" ~/.agents/skills/    # Codex
+```
+
 ## 用法
 
 ```sh
