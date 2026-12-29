@@ -147,10 +147,29 @@ function describe(r, x, accs) {
 }
 function plain(o, props) { const d = {}; for (const k of props) d[k] = o[k]; return d; }
 
-// ───────── sync wait ─────────
+// ───────── iCost App / sync wait ─────────
+const { spawnSync } = require('child_process');
+const output = (cmd, ...args) => (spawnSync(cmd, args, { encoding: 'utf8' }).stdout || '').trim();
+const appPid = () => output('pgrep', '-x', 'iCost').split('\n')[0];
+const READY = 20; // 秒。固定等待：实测 4 次启动后 4~17 秒拉完 iCloud；不够用再改成轮询
+// 先确保 iCost 开着：没开时，手机上的新账拉不下来，写入的改动也传不上去。刚打开时等它拉完 iCloud，之后它靠推送保持最新。
+// 要在本进程打开数据库之前调用：万一它启动时升级了文件格式，checkFormat 才拦得住。
+async function ensureApp() {
+  if (process.env.ICOST_DB) return;
+  const pid = appPid(); let up = 0;
+  if (pid) {
+    const m = output('ps', '-o', 'etime=', '-p', pid).match(/^00:(\d\d)$/); // 不满一分钟才是 00:秒
+    if (!m || +m[1] >= READY) return;
+    up = +m[1];
+  // open 会把环境变量传给 App，所以只给 PATH，不把 agent 的密钥带过去
+  } else if (spawnSync('open', ['-g', '-b', 'com.gostraight.smallAccountBook'], { env: { PATH: process.env.PATH } }).status !== 0) {
+    console.error('⚠ 打不开 iCost，账本可能不是最新的'); return;
+  }
+  console.error(`… iCost 刚在后台打开，等它拉取最新数据，约 ${READY - up} 秒`);
+  await new Promise(res => setTimeout(res, (READY - up) * 1000));
+}
 async function waitSync(ids, { deleted = false } = {}) {
-  const running = require('child_process').spawnSync('pgrep', ['-x', 'iCost']).status === 0;
-  if (!running) { console.log('ℹ iCost 没在运行，打开 iCost 后会自动同步'); return; }
+  if (!appPid()) { console.log('ℹ iCost 没在运行，打开 iCost 后会自动同步'); return; }
   for (let i = 0; i < 15; i++) {
     await new Promise(res => setTimeout(res, 3000));
     let pend;
@@ -354,7 +373,7 @@ cmds.help = () => console.log(`icost — 直接读写 Mac 版 iCost 数据库（
   通用：--yes 执行  --no-wait 不等同步  --force 允许改分期/退款/组合等关联记录
 
 环境变量：ICOST_DEFAULT_ACCOUNT 默认记账账户；ICOST_DB 指定数据库路径
-每次写入前自动备份到 ${BACKUP_DIR}（保留 ${KEEP_BACKUPS} 份）；账户余额由 iCost 自己重算。`);
+每次写入前自动备份到 ${BACKUP_DIR}（保留 ${KEEP_BACKUPS} 份）；iCost 没开时会先在后台打开它；账户余额由 iCost 自己重算。`);
 
 // ───────── main ─────────
 // 与 iCost 并发访问时 realm-core 偶发抛 "Primary key ... must be named '_id'"（schema 刷新竞态）。
@@ -374,6 +393,7 @@ function retryOnce(e) {
   const fn = cmds[cmd || 'help'] || cmds[{ ls: 'list', rm: 'delete', acc: 'accounts' }[cmd]];
   if (!fn) { cmds.help(); process.exit(1); }
   if (fn === cmds.help) { cmds.help(); process.exit(0); }
+  await ensureApp();
   const r = open();
   try { await fn(r, parseArgs(rest)); }
   finally { if (!r.isClosed) r.close(); }
