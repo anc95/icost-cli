@@ -27,6 +27,13 @@ cd icost-cli && npm install && npm link
 icost accounts
 ```
 
+给 Claude Code 或 Codex 用时，再把 skill 链接过去（统计收支要用到 `jq`）：
+
+```sh
+mkdir -p ~/.claude/skills && ln -s "$PWD/skills/icost" ~/.claude/skills/    # Claude Code
+mkdir -p ~/.agents/skills && ln -s "$PWD/skills/icost" ~/.agents/skills/    # Codex
+```
+
 ## 用法
 
 ```sh
@@ -48,14 +55,14 @@ icost delete A1B2C3D4 --yes
 
 通用参数：`--yes` 执行写入 · `--no-wait` 不等同步确认 · `--force` 允许修改分期/退款/组合账单等关联记录 · `--json` 机器可读输出
 
-环境变量：`ICOST_DEFAULT_ACCOUNT` 默认记账账户 · `ICOST_DB` 指定数据库路径
+环境变量：`ICOST_DEFAULT_ACCOUNT` 默认记账账户 · `ICOST_DB` 指定数据库路径（指定后不会自动打开 iCost）
 
 ## 原理与风险
 
 iCost 的数据存在 `~/Library/Containers/com.gostraight.smallAccountBook/Data/Library/Application Support/default.realm`（Realm 数据库）。
 
 - **版本锁定**：iCost 内置 realm-core 13.x（文件格式 v23），本项目锁定同代的 `realm@12.5.1`。**不要升级 realm 依赖**——realm-js ≥ 12.6 使用 core 14，会把文件升级到 v24，iCost 将无法打开。工具每次写入前校验文件格式，不是 v23 就拒绝。
-- **同步**：每条记录有 `syncStatus`（0 待上传 / 1 已同步）、`status`（0 新建 / 1 修改 / 2 删除墓碑）、`modifyTp`（毫秒时间戳，冲突时大者胜）。工具写入时按这套规则打标，运行中的 iCost 几秒内会发现改动并上传，手机端随后同步。
+- **同步**：每条记录有 `syncStatus`（0 待上传 / 1 已同步）、`status`（0 新建 / 1 修改 / 2 删除墓碑）、`modifyTp`（毫秒时间戳，冲突时大者胜）。工具写入时按这套规则打标，运行中的 iCost 几秒内会发现改动并上传，手机端随后同步。iCost 没开时，查账和写入前都会先在后台打开它，等约 20 秒拉完 iCloud 上的改动；开着时它靠推送保持最新。
 - **余额**：账户余额是 iCost 本地计算的缓存，工具不碰，由 App 自己重算。
 - **备份**：每次写入前把整库备份到 `backups/`（保留 30 份）。恢复：退出 iCost，把备份拷回原路径（已上传到服务器的改动不会因此撤销）。
 - **并发**：与 iCost 同时访问时 realm-core 偶发报 `Primary key ... must be named '_id'`；工具在确认尚未写入时自动重试（最多 3 次），写入后出错绝不重试，避免重复记账。
